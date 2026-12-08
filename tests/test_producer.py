@@ -1,8 +1,9 @@
 """Unit tests for bridge/producer.py with a fake producer (no Kafka needed)."""
 
+import logging
 from datetime import UTC, datetime
 
-from bridge.producer import KafkaSink
+from bridge.producer import KafkaSink, RateLimitFilter
 from bridge.record import build_record
 
 T0 = datetime(2026, 12, 7, 5, 0, tzinfo=UTC)
@@ -73,3 +74,66 @@ def test_delivery_error_is_counted_with_reason():
     sink.send(RECORD)
     assert (sink.stats.delivered, sink.stats.failed) == (0, 1)
     assert sink.last_error == "hfp.raw: Local: Message timed out"
+
+
+# --- RateLimitFilter: librdkafka log spam while Kafka is down ----------------
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+def _rec(msg, *args):
+    return logging.LogRecord(
+        "bridge.kafka", logging.ERROR, __file__, 0, msg, args, None
+    )
+
+
+REFUSED = (
+    "FAIL [p] Connect to ipv4#127.0.0.1:9092 failed: Connection refused (after {}ms)"
+)
+
+
+def test_rate_limit_hides_repeats_that_differ_only_in_numbers():
+    clock = FakeClock()
+    f = RateLimitFilter(interval_s=60, clock=clock)
+    assert f.filter(_rec(REFUSED.format(1)))
+    clock.now = 1
+    assert not f.filter(_rec(REFUSED.format(3)))
+    clock.now = 2
+    assert not f.filter(_rec(REFUSED.format(41)))
+
+
+def test_rate_limit_shows_again_after_interval_with_hidden_count():
+    clock = FakeClock()
+    f = RateLimitFilter(interval_s=60, clock=clock)
+    f.filter(_rec(REFUSED.format(1)))
+    for t in range(1, 6):
+        clock.now = t
+        f.filter(_rec(REFUSED.format(t)))
+    clock.now = 60
+    record = _rec(REFUSED.format(7))
+    assert f.filter(record)
+    assert record.getMessage().endswith("(+5 similar hidden)")
+
+
+def test_rate_limit_keeps_different_messages_apart():
+    f = RateLimitFilter(interval_s=60, clock=FakeClock())
+    assert f.filter(_rec(REFUSED.format(1)))
+    assert f.filter(_rec("FAIL [p] Disconnected: connection reset by peer (after 2ms)"))
+
+
+def test_rate_limit_formats_logger_style_args():
+    # confluent_kafka calls logger.log(level, "%s [%s] %s", fac, name, text)
+    clock = FakeClock()
+    f = RateLimitFilter(interval_s=60, clock=clock)
+    f.filter(_rec("%s [%s] %s", "FAIL", "p#1", "refused (after 1ms)"))
+    assert not f.filter(_rec("%s [%s] %s", "FAIL", "p#1", "refused (after 9ms)"))
+    clock.now = 61
+    record = _rec("%s [%s] %s", "FAIL", "p#1", "refused (after 2ms)")
+    assert f.filter(record)
+    assert record.getMessage() == "FAIL [p#1] refused (after 2ms) (+1 similar hidden)"

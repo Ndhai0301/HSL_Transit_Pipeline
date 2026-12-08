@@ -73,9 +73,14 @@ class Bridge:
             self.disconnected_at = None
 
     def on_disconnect(self, client, userdata, flags, reason_code, properties):
-        self.connected = False
+        was_connected, self.connected = self.connected, False
         if self.stopping.is_set():
             return  # our own shutdown
+        if not was_connected:
+            # paho can call this twice for one drop (e.g. "Keep alive timeout":
+            # once from the keep-alive check, once when the socket closes).
+            # Count the drop once; disconnected_at keeps the first time.
+            return
         self.disconnects += 1
         self.disconnected_at = time.monotonic()
         log.warning("disconnected: %s (reconnecting automatically)", reason_code)
