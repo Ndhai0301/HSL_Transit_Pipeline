@@ -39,9 +39,9 @@ def producer_config(bootstrap: str) -> dict:
 
 @dataclass
 class SinkStats:
-    queued: int = 0              # accepted by produce()
-    delivered: int = 0           # confirmed by the broker
-    failed: int = 0              # delivery error (e.g. timeout while Kafka was down)
+    queued: int = 0  # accepted by produce()
+    delivered: int = 0  # confirmed by the broker
+    failed: int = 0  # delivery error (e.g. timeout while Kafka was down)
     dropped_queue_full: int = 0  # produce() refused: local queue full
     by_topic: Counter = field(default_factory=Counter)  # delivered per Kafka topic
 
@@ -49,10 +49,11 @@ class SinkStats:
 class KafkaSink:
     """Send KafkaRecords and keep counters. Not thread-safe: call from one thread."""
 
-    def __init__(self, producer) -> None:
+    def __init__(self, producer, bootstrap: str = "?") -> None:
         # Producer is passed in (not created here) so tests can use a fake one
         self._producer = producer
         self.stats = SinkStats()
+        self.bootstrap = bootstrap
         self.last_error: str | None = None
 
     def send(self, record: KafkaRecord) -> bool:
@@ -99,4 +100,4 @@ class KafkaSink:
 
 def sink_from_env() -> KafkaSink:
     bootstrap = os.environ.get("KAFKA_BOOTSTRAP", DEFAULT_BOOTSTRAP)
-    return KafkaSink(Producer(producer_config(bootstrap)))
+    return KafkaSink(Producer(producer_config(bootstrap)), bootstrap)

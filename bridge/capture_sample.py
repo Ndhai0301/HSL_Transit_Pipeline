@@ -3,6 +3,7 @@
 Usage:
     python bridge/capture_sample.py 600 samples/tram_day.jsonl
 """
+
 import argparse
 import json
 import time
@@ -28,7 +29,9 @@ LAG_WARN_S = 5.0
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Capture raw HFP tram messages to JSONL.")
+    parser = argparse.ArgumentParser(
+        description="Capture raw HFP tram messages to JSONL."
+    )
     parser.add_argument("duration", type=int, help="capture duration in seconds")
     parser.add_argument("output", type=Path, help="output JSONL file")
     return parser.parse_args()
@@ -131,9 +134,13 @@ def main() -> None:
     events = userdata["events"]
     total = sum(events.values())
     rate = total / elapsed if elapsed > 0 else 0
-    print(f"Done: {total} messages in {elapsed:.0f}s ({rate:.1f} msg/s) -> {args.output}")
+    print(
+        f"Done: {total} messages in {elapsed:.0f}s ({rate:.1f} msg/s) -> {args.output}"
+    )
     print("  " + "  ".join(f"{k}: {v}" for k, v in sorted(events.items())))
-    print(f"  connects: {userdata['connects']}  unexpected disconnects: {userdata['disconnects']}")
+    print(
+        f"  connects: {userdata['connects']}  unexpected disconnects: {userdata['disconnects']}"
+    )
     print(f"  messages with unreadable tst: {userdata['bad_tst']}")
 
 
