@@ -4,7 +4,8 @@ This document records what the source data actually looks like, measured before 
 Every design decision in later phases (dedup key, primary keys, watermark, column types, trip mapping)
 points back to a number here.
 
-Status: Phase 1, profiled on 2026-11-23/24/25. Night-time behaviour (trips past midnight) is
+Status: Phase 1, profiled on 2026-11-23/24/25; updated 2026-12-08 with the client-lag experiment
+(2026-12-07) and the first bridge runs (Phase 3). Night-time behaviour (trips past midnight) is
 **not yet measured**. See [Open questions](#open-questions).
 
 ## Samples
@@ -14,6 +15,8 @@ Status: Phase 1, profiled on 2026-11-23/24/25. Night-time behaviour (trips past 
 | HFP day capture | `mqtt.hsl.fi:8883`, topics `vp`, `arr`, `dep` for `tram` (3 non-overlapping subscriptions) | 2026-11-23 13:46:22–13:56:21 UTC (15:46 Helsinki, Monday) | 190,176 messages, 100.7 MB JSONL |
 | HFP clean window | Last 241 s of the day capture (see [Measurement caveats](#measurement-caveats)) | 13:52:20–13:56:21 UTC | 111,709 messages |
 | HFP second capture | same topics | 2026-11-25 15:18:35–15:28:35 UTC (17:18 Helsinki, Wednesday) | 198,958 messages; 3 disconnects, ~73 s without data. Used for duplicates and ordering (part D) only |
+| HFP third capture + lag probe | same topics; `capture_sample.py` and `scripts/lag_probe.py` side by side | 2026-12-07 04:58–05:08 UTC (06:58 Helsinki, Monday) | 260,428 messages, 0 disconnects. Used for the client-lag question and late flushes (issue 23) |
+| Bridge runs | `python -m bridge.main` → Kafka `hfp.raw` | 2026-12-08 07:39–07:42 and 07:51–08:56 UTC (09:39–10:56 Helsinki, Tuesday) | 60,923 messages (3 min) and 1,233,480 messages (65 min, 316 msg/s average), all delivered to Kafka; see issue 24 |
 | GTFS | `https://infopalvelut.storage.hsldev.com/gtfs/hsl.zip`, `feed_version` 2026-11-21 07:23:06 | downloaded 2026-11-24 | 91 MB zip, 1.36 GB unzipped (`stop_times.txt` 1.15 GB) |
 
 Each captured line is `{"topic", "payload" (raw text, unparsed), "received_at" (UTC, ms)}`.
@@ -68,6 +71,15 @@ change it.
 The rows far behind come in **bursts from a single vehicle**: e.g. tram 40/624 delivered VP 28 s old
 in one batch (2026-11-23), tram 40/412 20.5 s old (2026-11-25). This looks like an on-board buffer
 flushed after a connectivity gap. ARR and DEP were never more than 10 s behind.
+
+**Late flushes of an hour or more (2026-12-07).** In the third capture, trams 40/603 (2,892 rows) and
+40/628 (70 rows), both on route `2015`, delivered **2,962 rows (1.14%) in one 19-second burst**
+(05:04:18–05:04:37 UTC) whose `tst` went back to 03:46 UTC: up to **78.0 minutes behind** the stream.
+The burst held 2,884 VP, 41 ARR and 37 DEP, i.e. real stop events, not only positions. 2,961 of these
+rows are more than 2 minutes behind and would be dropped by the planned watermark. Without these two
+vehicles the largest VP value in the same capture was 12.1 s, in line with the earlier captures. So
+ordinary lateness and these flushes are two different things: the watermark is sized for the first,
+the second needs its own path (issue 23).
 
 Wall-clock lateness (`received_at − tst`) could not be measured reliably: it was dominated by the
 capture client's own lag and the WSL clock offset (see caveats). In the clean window its p50 was
@@ -137,6 +149,8 @@ exactly the `1009TX`/`1013E` ones.
 | 20 | Headsign does not identify direction | route 5 | Wrong direction if derived from headsign | Use `dir` | — |
 | 21 | Single vehicles deliver old VP in bursts | up to 28.1 s behind the stream | Rows dropped as late with a short watermark | Watermark 2 minutes (> 4× the largest observed) | Spark (P4) |
 | 22 | Copies of one VP can arrive far apart | max 28.6 s between first and last copy | A copy outside the dedup state slips through | Watermark 2 minutes covers it; primary key catches anything left | Spark (P4), silver |
+| 23 | Single vehicles flush a buffered backlog up to 78 min old | 2026-12-07: 40/603 and 40/628 (route `2015`), 2,962 rows (1.14%) incl. 78 ARR/DEP, in one 19 s burst | Late ARR/DEP silently dropped by the 2-minute watermark: stop visits and delays missing from punctuality KPIs | **Open, decide in Phase 4.** Options: ARR/DEP without watermark dedup (1 copy at source, primary key + `ON CONFLICT DO NOTHING` is enough); or route late rows to a `late_events` table; count dropped late rows as a metric either way | Spark (P4), silver |
+| 24 | The network path to `mqtt.hsl.fi` stalls and drops the connection | client-lag probe 2026-12-07: CPU ~2%, still stalls up to 11 s. Bridge 2026-12-08, 65 min: 13 reconnects (`Keep alive timeout`, `Unspecified error`), 2.2–5.9 s each; lag p50 > 10 s in 57 of 129 30-s intervals, max 89 s | Data lost in every gap (QoS 0); rows arrive in bursts after a stall | Not fixable in the bridge. Reconnect automatically, log every gap with its length, alert on the disconnect rate. Kafka is not affected (`pending` stays low, 0 failed) | bridge (P3), P11 |
 
 ## Decisions taken from this profile
 
@@ -148,7 +162,8 @@ exactly the `1009TX`/`1013E` ones.
 | Kafka key `<oper>/<veh>` from payload values | Field quality (zero padding); 118 trams spread well over 3 partitions |
 | Delay measured against `ttarr`/`ttdep`, not `dl` | Field quality |
 | Trip mapping key `(oday, route, dir − 1, start HH:MM)` with variant fallback | GTFS trial mapping |
-| Watermark **2 minutes** for dedup (`dropDuplicatesWithinWatermark`). Largest observed: 28.1 s behind the stream, 28.6 s between copies; 0 rows beyond 30 s in either capture. State stays small: ~115 deduped VP/s × 120 s ≈ 14k keys | Lateness, ordering and the watermark |
+| Watermark **2 minutes** for dedup (`dropDuplicatesWithinWatermark`). Largest observed: 28.1 s behind the stream, 28.6 s between copies; 0 rows beyond 30 s in the first two captures. State stays small: ~115 deduped VP/s × 120 s ≈ 14k keys. Does **not** cover the hour-long flushes of issue 23 | Lateness, ordering and the watermark |
+| Bridge produces to Kafka directly in `on_message` (no extra queue or thread) | Client-lag experiment (caveats) |
 
 ## Measurement caveats
 
@@ -164,20 +179,29 @@ throughput and lateness every 30 s and warns when p50 lateness exceeds 5 s.
 (188 msg/s, p50 lateness ~17 s), caught up, then stalled: for about 90 s it received 2–22 msg/s, paho
 reported `Keep alive timeout` twice and `Unspecified error` once, and lateness stayed between 15 and
 60 s for most of the run. Since the main thread kept printing on time, the process was not frozen;
-the stall was in receiving. Whether the cause is the network path (Vietnam to Helsinki, WSL NAT) or
-processing in the client is not known yet. Volume and per-vehicle rates from this capture are
-therefore not used; duplicates and ordering are (see above).
+the stall was in receiving. Volume and per-vehicle rates from this capture are therefore not used;
+duplicates and ordering are (see above).
+
+**The lag comes from the network, not from processing (2026-12-07).** `scripts/lag_probe.py` ran an
+`on_message` that only counts (parses 1 message in 100) next to the normal capture. It used about 2%
+CPU at 406 msg/s and still saw the same short stalls (lag up to 11 s above its baseline) followed by
+catch-up bursts. The bridge run on 2026-12-08 showed the same pattern with Kafka idle (issue 24).
+The path from this machine (Vietnam, WSL NAT) to Helsinki is the cause.
 
 **The WSL clock runs fast, and drifts.** The WSL clock was 1.1–1.4 s ahead of a public server's `Date`
 header on 2026-11-24 and 4.4–5.2 s ahead on 2026-11-25, although `timedatectl` reported it as
 synchronized. Every wall-clock lateness value measured on this machine is inflated by that amount, and
 the capture script's "falling behind" warning (p50 > 5 s) fires falsely when the offset is that large.
+On 2026-12-07 the Windows clock itself was found 12.5 s fast (Windows Time stuck on "Local CMOS
+Clock"); after pointing it at public NTP servers the offset was below 0.1 s. WSL drifted again to
++1.86 s within two days because `systemd-timesyncd` is not running there.
 
 ## Open questions
 
-- **Why the capture client lags:** network path or processing? Test: run the capture with an
-  `on_message` that only counts (no JSON, no file write). If the lag remains, it is the network.
-  This decides how the bridge must be built in Phase 3.
+- ~~**Why the capture client lags:** network path or processing?~~ Answered 2026-12-07: the network
+  (see caveats, issue 24).
+- **How to keep late flushes (issue 23):** separate handling for ARR/DEP, or a `late_events` table?
+  How often do such flushes happen, and on which vehicles? Decide in Phase 4.
 - **Wall-clock lateness of the source:** needs a synchronized clock and a client that keeps up.
 - **Trips past midnight:** how HFP reports `oday` and `start` for trips scheduled at `24:xx`. Needs a
   capture between 00:00 and 02:00 Helsinki time.
