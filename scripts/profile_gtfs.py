@@ -6,6 +6,7 @@ Usage:
 G1 feed coverage | G2 routes | G3 stops | G4 direction mapping
 G5 trip_id structure | G6 trial mapping of HFP journeys to GTFS trips
 """
+
 import sys
 
 from pyspark.sql import DataFrame, SparkSession
@@ -48,7 +49,20 @@ hfp = (
     parsed.select(
         F.map_keys("p")[0].alias("event"),
         F.split("topic", "/")[11].alias("headsign"),
-        *[f[c].alias(c) for c in ["oper", "veh", "tst", "route", "desi", "dir", "oday", "start", "stop"]],
+        *[
+            f[c].alias(c)
+            for c in [
+                "oper",
+                "veh",
+                "tst",
+                "route",
+                "desi",
+                "dir",
+                "oday",
+                "start",
+                "stop",
+            ]
+        ],
     )
     .dropDuplicates(["event", "oper", "veh", "tst"])
     .cache()
@@ -57,13 +71,17 @@ print(f"HFP rows (deduped): {hfp.count()}")
 
 # ---------------------------------------------------------------- G1
 print("\n=== G1. Feed coverage ===")
-feed_info.select("feed_start_date", "feed_end_date", "feed_version").show(truncate=False)
+feed_info.select("feed_start_date", "feed_end_date", "feed_version").show(
+    truncate=False
+)
 calendar.agg(
     F.min("start_date").alias("calendar_min_start"),
     F.max("end_date").alias("calendar_max_end"),
     F.count("*").alias("service_ids"),
 ).show()
-calendar_dates.agg(F.min("date"), F.max("date"), F.count("*").alias("exceptions")).show()
+calendar_dates.agg(
+    F.min("date"), F.max("date"), F.count("*").alias("exceptions")
+).show()
 
 # ---------------------------------------------------------------- G2
 print("=== G2. Routes: HFP vs routes.txt ===")
@@ -100,17 +118,22 @@ stops.agg(
     F.sum((F.col("parent_station") == " ").cast("int")).alias("parent_is_one_space"),
     F.sum(F.col("parent_station").isNull().cast("int")).alias("parent_null"),
     F.sum((F.trim("parent_station") != "").cast("int")).alias("parent_real"),
-    F.sum((F.col("zone_id").isNull() | (F.trim("zone_id") == "")).cast("int")).alias("zone_empty"),
+    F.sum((F.col("zone_id").isNull() | (F.trim("zone_id") == "")).cast("int")).alias(
+        "zone_empty"
+    ),
 ).show()
 
 # ---------------------------------------------------------------- G4
-print("=== G4. Direction: HFP dir (1/2) vs GTFS direction_id (0/1), matched by headsign ===")
+print(
+    "=== G4. Direction: HFP dir (1/2) vs GTFS direction_id (0/1), matched by headsign ==="
+)
 hfp_dirs = hfp.select("route", "dir", "headsign").distinct()
 gtfs_dirs = trips.select("route_id", "direction_id", "trip_headsign").distinct()
 dir_map = (
     hfp_dirs.join(
         gtfs_dirs,
-        (hfp_dirs.route == gtfs_dirs.route_id) & (hfp_dirs.headsign == gtfs_dirs.trip_headsign),
+        (hfp_dirs.route == gtfs_dirs.route_id)
+        & (hfp_dirs.headsign == gtfs_dirs.trip_headsign),
     )
     .groupBy("dir", "direction_id")
     .agg(F.countDistinct("route", "headsign").alias("route_headsign_pairs"))
@@ -125,29 +148,55 @@ print("=== G5. trip_id structure and first departure ===")
 first_stop = (
     stop_times.groupBy("trip_id")
     .agg(
-        F.min(F.struct(F.col("stop_sequence").cast("int").alias("seq"), "departure_time", "stop_id"))
-        .alias("first")
+        F.min(
+            F.struct(
+                F.col("stop_sequence").cast("int").alias("seq"),
+                "departure_time",
+                "stop_id",
+            )
+        ).alias("first")
     )
-    .select("trip_id", "first.departure_time", F.col("first.stop_id").alias("first_stop_id"))
+    .select(
+        "trip_id", "first.departure_time", F.col("first.stop_id").alias("first_stop_id")
+    )
     .cache()
 )
 print(f"trips.txt: {trips.count()} | trips with stop_times: {first_stop.count()}")
 parts = F.split("trip_id", "_")
 t5 = trips.join(first_stop, "trip_id").select(
-    "trip_id", "route_id", "direction_id", "departure_time",
-    parts[0].alias("tid_route"), parts[1].alias("tid_date"), parts[2].alias("tid_day"),
-    parts[3].alias("tid_dir"), parts[4].alias("tid_hhmm"), F.size(parts).alias("n_parts"),
+    "trip_id",
+    "route_id",
+    "direction_id",
+    "departure_time",
+    parts[0].alias("tid_route"),
+    parts[1].alias("tid_date"),
+    parts[2].alias("tid_day"),
+    parts[3].alias("tid_dir"),
+    parts[4].alias("tid_hhmm"),
+    F.size(parts).alias("n_parts"),
 )
 t5.groupBy("n_parts").count().orderBy("n_parts").show()
 t5.agg(
     F.sum((F.col("tid_route") != F.col("route_id")).cast("int")).alias("route_differs"),
-    F.sum((F.col("tid_dir").cast("int") != F.col("direction_id").cast("int") + 1).cast("int"))
-    .alias("dir_not_direction_id_plus_1"),
-    F.sum((F.col("tid_hhmm") != F.regexp_replace(F.substring("departure_time", 1, 5), ":", ""))
-          .cast("int")).alias("hhmm_differs_from_first_departure"),
-    F.sum((F.substring("departure_time", 1, 2).cast("int") >= 24).cast("int")).alias("first_dep_ge_24h"),
+    F.sum(
+        (F.col("tid_dir").cast("int") != F.col("direction_id").cast("int") + 1).cast(
+            "int"
+        )
+    ).alias("dir_not_direction_id_plus_1"),
+    F.sum(
+        (
+            F.col("tid_hhmm")
+            != F.regexp_replace(F.substring("departure_time", 1, 5), ":", "")
+        ).cast("int")
+    ).alias("hhmm_differs_from_first_departure"),
+    F.sum((F.substring("departure_time", 1, 2).cast("int") >= 24).cast("int")).alias(
+        "first_dep_ge_24h"
+    ),
 ).show()
-print("    tid_day values:", sorted(r[0] for r in t5.select("tid_day").distinct().collect()))
+print(
+    "    tid_day values:",
+    sorted(r[0] for r in t5.select("tid_day").distinct().collect()),
+)
 
 # ---------------------------------------------------------------- G6
 print("=== G6. Trial mapping: HFP journey -> GTFS trip ===")
@@ -158,9 +207,19 @@ journeys = (
     .withColumn("op_date", F.to_date("oday"))
 )
 days = journeys.select("op_date").distinct()
-dow_cols = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+dow_cols = [
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+]
 # dayofweek(): 1 = Sunday ... 7 = Saturday  ->  index into dow_cols
-dow_col = F.element_at(F.array(*[F.col(c) for c in dow_cols]), ((F.dayofweek("op_date") + 5) % 7) + 1)
+dow_col = F.element_at(
+    F.array(*[F.col(c) for c in dow_cols]), ((F.dayofweek("op_date") + 5) % 7) + 1
+)
 regular = (
     calendar.crossJoin(days)
     .filter(
@@ -170,7 +229,9 @@ regular = (
     )
     .select("service_id", "op_date")
 )
-exc = calendar_dates.withColumn("op_date", F.to_date("date", "yyyyMMdd")).join(days, "op_date")
+exc = calendar_dates.withColumn("op_date", F.to_date("date", "yyyyMMdd")).join(
+    days, "op_date"
+)
 active = (
     regular.union(exc.filter("exception_type = '1'").select("service_id", "op_date"))
     .exceptAll(exc.filter("exception_type = '2'").select("service_id", "op_date"))
