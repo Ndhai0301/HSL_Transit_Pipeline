@@ -1,4 +1,5 @@
 import os
+import sys
 import time
 
 from pyspark.sql import SparkSession
@@ -11,6 +12,12 @@ STATE_STORE = "org.apache.spark.sql.execution.streaming.state.RocksDBStateStoreP
 
 
 def build_spark(app_name: str) -> SparkSession:
+    # Python workers must run the same interpreter as the driver (the venv's 3.11),
+    # not whatever "python3" is first on PATH: PySpark refuses mismatched versions
+    os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
+    os.environ.setdefault("PYSPARK_DRIVER_PYTHON", sys.executable)
+
+    # Timestamps collected to Python are converted with this process's time zone
     os.environ["TZ"] = "UTC"
     time.tzset()
 
