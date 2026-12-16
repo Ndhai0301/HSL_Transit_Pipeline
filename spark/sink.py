@@ -1,5 +1,4 @@
 import logging
-import os
 from collections.abc import Iterable, Iterator
 from itertools import islice
 
@@ -8,29 +7,11 @@ from psycopg2 import sql
 from psycopg2.extras import execute_values
 from pyspark.sql import DataFrame
 
+from common.db import pg_conn_params
+
 PAGE_SIZE = 1000
 
 log = logging.getLogger("stream.sink")
-
-
-def pg_conn_params() -> dict:
-    missing = [n for n in ("POSTGRES_DB", "PIPELINE_PASSWORD") if not os.environ.get(n)]
-    if missing:
-        raise RuntimeError(
-            f"missing env {', '.join(missing)}: run `set -a; source .env; set +a` first"
-        )
-    return {
-        "host": os.environ.get("WAREHOUSE_HOST", "localhost"),
-        "port": int(os.environ.get("WAREHOUSE_PORT", "5432")),
-        "dbname": os.environ["POSTGRES_DB"],
-        "user": os.environ.get("WAREHOUSE_USER", "pipeline"),
-        "password": os.environ["PIPELINE_PASSWORD"],
-        "application_name": "hfp-stream",
-        "connect_timeout": 10,
-        # Spark hands timestamps to Python as naive UTC datetimes; Postgres reads a
-        # naive value in the session time zone, so the session must be UTC
-        "options": "-c timezone=UTC",
-    }
 
 
 def insert_statement(table: str, columns: list[str]) -> sql.Composed:
@@ -75,7 +56,7 @@ class PostgresSink:
     def __init__(self, table: str, columns: list[str]) -> None:
         self.table = table
         self.columns = list(columns)
-        self.params = pg_conn_params()
+        self.params = pg_conn_params("hfp-stream")
         self.batches = 0
         self.rows_in = 0
         self.inserted = 0
