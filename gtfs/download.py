@@ -25,6 +25,7 @@ import sys
 import time
 import urllib.request
 import zipfile
+import zlib
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -65,6 +66,8 @@ def check_feed(path: Path) -> dict[str, int]:
             sizes = {i.filename: i.file_size for i in zf.infolist()}
     except zipfile.BadZipFile as e:
         raise BadFeed(f"{path.name} is not a zip file: {e}") from e
+    except (zlib.error, EOFError) as e:  # a member's compressed data is damaged
+        raise BadFeed(f"{path.name} is corrupt: {e}") from e
     if broken is not None:
         raise BadFeed(f"{path.name}: {broken} is corrupt")
     missing = REQUIRED_FILES - sizes.keys()

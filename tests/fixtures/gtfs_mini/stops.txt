@@ -1,0 +1,6 @@
+stop_id,stop_code,stop_name,stop_desc,stop_lat,stop_lon,zone_id,stop_url,location_type,parent_station,wheelchair_boarding,platform_code,vehicle_type,digistop_id
+1010107,H2014,"Meritullinkatu","Liisankatu",60.174167,24.956946,A,http://aikataulut.hsl.fi/pysakit/fi/1010107.html,0, ,2, ,3,165086
+1050416,H0445,"Perämiehenkatu","Tehtaankatu",60.157764,24.936009,A,http://aikataulut.hsl.fi/pysakit/fi/1050416.html,0, ,1, ,0,165525
+1050417,H0446,"Telakkakatu","Pursimiehenkatu",60.158443,24.934147,A,http://aikataulut.hsl.fi/pysakit/fi/1050417.html,0, ,1, ,0,165526
+1090416,H0435,"Olympiaterminaali","Laivasillankatu",60.161601,24.956455,A,http://aikataulut.hsl.fi/pysakit/fi/1090416.html,0, ,1, ,0,240616
+1173433,H0614,"Messukeskus","Rautatieläisenkatu",60.201422,24.936709,A,http://aikataulut.hsl.fi/pysakit/fi/1173433.html,0, ,1, ,0,165833

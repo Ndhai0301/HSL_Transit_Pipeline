@@ -1,0 +1,3 @@
+route_id,service_id,trip_id,trip_headsign,direction_id,shape_id,wheelchair_accessible,bikes_allowed,max_delay
+1001,1001_20261120_20261220_Ke,1001_20261120_Ke_1_0537,"Käpylä",0,1001_20261109_1,1,2,3
+1002,1002_20261120_20261220_IP,1002_20261120_IP_1_2401,"Messukeskus",0,1002_20260831_1,1,2,4

@@ -2,3 +2,4 @@
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra"
+markers = ["integration: needs the warehouse (skipped when it is not reachable)"]

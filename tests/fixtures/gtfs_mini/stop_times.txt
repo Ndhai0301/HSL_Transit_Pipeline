@@ -1,0 +1,7 @@
+﻿trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign,pickup_type,drop_off_type,shape_dist_traveled,timepoint
+1002_20261120_IP_1_2401,24:13:00,24:13:00,1140436,10,"Messukeskus via Pasila as.",0,0,3.402,0
+1001_20261120_Ke_1_0537,05:38:00,05:38:00,1050416,2,"Käpylä via Lasipalatsi",0,0,0.252,0
+1002_20261120_IP_1_2401,24:01:00,24:01:00,1090416,1,"Messukeskus via Lasipalatsi",0,1,0.000,1
+1002_20261120_IP_1_2401,24:24:00,24:24:00,1173433,18,,1,0,6.646,0
+1001_20261120_Ke_1_0537,05:37:00,05:37:00,1050417,1,"Käpylä via Lasipalatsi",0,1,0.000,1
+1002_20261120_IP_1_2401,24:02:00,24:02:00,1030427,2,"Messukeskus via Lasipalatsi",0,0,0.459,0
