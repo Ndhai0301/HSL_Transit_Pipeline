@@ -41,6 +41,7 @@ x-airflow-common: &airflow-common
 services: 
   kafka: 
     image: confluentinc/cp-kafka:8.0.9
+    restart: unless-stopped
     hostname: kafka
     ports:
       - "9092:9092"
@@ -75,6 +76,7 @@ services:
   
   kafka_ui:
     image: ghcr.io/kafbat/kafka-ui:v1.5.1
+    restart: unless-stopped
     ports:
       - "8085:8080"
     environment:
@@ -87,6 +89,7 @@ services:
 
   warehouse:
     image: timescale/timescaledb:2.32.1-pg16   # pin an exact version after first pull (see below)
+    restart: unless-stopped
     ports:
       - "5432:5432"
     environment:
