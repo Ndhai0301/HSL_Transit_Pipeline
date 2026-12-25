@@ -29,6 +29,9 @@ x-airflow-common: &airflow-common
     WAREHOUSE_HOST: warehouse
     POSTGRES_DB: ${POSTGRES_DB}
     PIPELINE_PASSWORD: ${PIPELINE_PASSWORD}
+    DBT_PROFILES_DIR: /opt/pipeline/dbt
+    DBT_TARGET_PATH: /tmp/dbt/target
+    DBT_LOG_PATH: /tmp/dbt/logs
   volumes:
     - ./airflow/dags:/opt/airflow/dags
     - ./airflow/logs:/opt/airflow/logs

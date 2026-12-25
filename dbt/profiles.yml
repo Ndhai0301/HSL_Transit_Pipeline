@@ -1,0 +1,16 @@
+# Connection to the warehouse, from the same environment variables as common/db.py:
+# localhost from your PC, "warehouse" inside the Airflow containers (set in compose).
+# No secret here: the password comes from .env.
+hsl_transit:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: "{{ env_var('WAREHOUSE_HOST', 'localhost') }}"
+      port: "{{ env_var('WAREHOUSE_PORT', '5432') | int }}"
+      user: "{{ env_var('WAREHOUSE_USER', 'pipeline') }}"
+      password: "{{ env_var('PIPELINE_PASSWORD') }}"
+      dbname: "{{ env_var('POSTGRES_DB') }}"
+      schema: dbt_dev  # only for models without a +schema of their own
+      threads: 4
+      connect_timeout: 10

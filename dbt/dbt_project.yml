@@ -1,0 +1,43 @@
+# dbt project of the HSL pipeline (Phase 6+): raw_gtfs + silver -> staging -> intermediate -> gold.
+# Run from this folder: profiles.yml is found here (set -a; source ../.env; set +a first).
+name: hsl_transit
+version: "1.0.0"
+config-version: 2
+profile: hsl_transit
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+clean-targets: ["target", "dbt_packages"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+vars:
+  # Punctuality thresholds (used from Phase 8): early < -60 s, late > +180 s
+  on_time_early_s: 60
+  on_time_late_s: 180
+  # Incremental models recompute this many recent days (late HFP data, issue 23)
+  reprocess_days: 3
+  # oday / start / GTFS times are Helsinki local time; every timestamp is UTC
+  local_tz: Europe/Helsinki
+
+models:
+  hsl_transit:
+    # Schema names are used as they are (macros/generate_schema_name.sql):
+    # staging, not dbt_dev_staging
+    staging:
+      +materialized: view
+      +schema: staging
+    intermediate:
+      +materialized: table
+      +schema: intermediate
+    gold:
+      +materialized: table
+      +schema: gold
+
+# New tables/views are readable by bi_reader through the warehouse's default
+# privileges (warehouse/init/02_schema.sql); a new schema still needs USAGE.
+on-run-end:
+  - "{% for s in schemas %}grant usage on schema {{ s }} to bi_reader;{% endfor %}"
