@@ -181,6 +181,21 @@ def load_feed(conn, zip_path: Path, feed_date: date, schema: str = SCHEMA) -> di
     return counts
 
 
+def loaded_feed_date(conn, schema: str = SCHEMA) -> date | None:
+    """Feed date currently in the schema, or None if nothing was ever loaded.
+
+    Read from trip_start: it is written last, in the same transaction as every other
+    table, so its date is the date of the whole load.
+    """
+    table = sql.Identifier(schema, "trip_start")
+    with conn, conn.cursor() as cur:
+        cur.execute("SELECT to_regclass(%s)", (f"{schema}.trip_start",))
+        if cur.fetchone()[0] is None:
+            return None
+        cur.execute(sql.SQL("SELECT max(_feed_date) FROM {}").format(table))
+        return cur.fetchone()[0]
+
+
 def latest_feed_date(lake_dir: Path) -> date:
     days = sorted(
         p.parent.name.removeprefix("dt=")

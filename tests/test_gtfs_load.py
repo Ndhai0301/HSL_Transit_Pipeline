@@ -19,6 +19,7 @@ from gtfs.load import (
     TABLES,
     latest_feed_date,
     load_feed,
+    loaded_feed_date,
     open_member,
     read_header,
     trip_starts,
@@ -232,3 +233,15 @@ def test_failed_load_keeps_the_previous_feed(pg, tmp_path):
     assert query(conn, f"SELECT DISTINCT _feed_date FROM {schema}.routes") == [
         (FEED_DATE,)
     ]
+
+
+@pytest.mark.integration
+def test_loaded_feed_date(pg, tmp_path):
+    conn, schema = pg
+    assert loaded_feed_date(conn, schema) is None  # nothing loaded yet
+
+    load_feed(conn, mini_feed(tmp_path / "a.zip"), FEED_DATE, schema)
+    assert loaded_feed_date(conn, schema) == FEED_DATE
+
+    load_feed(conn, mini_feed(tmp_path / "b.zip"), date(2026, 11, 25), schema)
+    assert loaded_feed_date(conn, schema) == date(2026, 11, 25)
