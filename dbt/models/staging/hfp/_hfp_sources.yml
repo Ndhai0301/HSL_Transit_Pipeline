@@ -1,0 +1,30 @@
+version: 2
+
+sources:
+  - name: silver
+    description: >
+      Parsed HFP events written by the Spark streaming job (spark/stream_job.py) from
+      Kafka hfp.raw. Timestamps are UTC; oday and start_time are Helsinki local time.
+      Primary keys are enforced by Postgres, so no key tests here.
+    schema: silver
+    config:
+      tags: ["hfp"]
+      loaded_at_field: received_at  # when the bridge received the message
+      # Real-time data: stale after minutes means the bridge or Spark is down.
+      # Expect warnings at night (01-05 Helsinki), when few or no trams run.
+      freshness:
+        warn_after: {count: 10, period: minute}
+        error_after: {count: 60, period: minute}
+
+    tables:
+      - name: vehicle_position
+        description: >
+          VP events, deduplicated on (oper, veh, tst) with a 2 min watermark (4 copies
+          at source). TimescaleDB hypertable with a 3-day retention: older rows are
+          dropped, the full history stays in bronze (lake/bronze/hfp).
+
+      - name: stop_event
+        description: >
+          ARR and DEP events, key (event_type, oper, veh, tst). No watermark: late
+          flushes (up to 78 min, data_profile issue 23) are kept. No retention.
+          stop_id comes from the payload, never from the topic (issue 9).

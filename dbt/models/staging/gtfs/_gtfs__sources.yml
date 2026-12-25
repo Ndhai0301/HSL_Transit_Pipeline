@@ -1,0 +1,62 @@
+version: 2
+
+sources:
+  - name: raw_gtfs
+    description: >
+      HSL GTFS feed as loaded by gtfs/load.py (Airflow DAG gtfs_daily): one table per
+      file, every column text and exactly as in the feed (cleaning happens in staging),
+      plus _feed_date (day the feed was downloaded) and _loaded_at. Replaced as a whole
+      once a day (TRUNCATE + COPY in one transaction).
+    schema: raw_gtfs
+    config:
+      tags: ["gtfs"]
+      loaded_at_field: _loaded_at
+      # Loaded once a day: 26 h leaves 2 h of slack, after 2 days something is broken
+      freshness:
+        warn_after: {count: 26, period: hour}
+        error_after: {count: 50, period: hour}
+
+    tables:
+      - name: agency
+        description: Operator (HSL).
+
+      - name: routes
+        description: >
+          One row per route_id. HFP route variants (1004H6, 100HE4) are NOT route_ids:
+          they map through the prefix of trip_id (1004H6_... -> route_id 1004H).
+          1009TX and 1013E (non-revenue runs) are not in GTFS at all.
+        columns:
+          - name: route_id
+            data_tests: [unique, not_null]
+
+      - name: trips
+        description: One row per scheduled trip. direction_id 0/1 = HFP dir 1/2.
+        columns:
+          - name: trip_id
+            data_tests: [unique, not_null]
+
+      - name: stops
+        description: >
+          Stops and stations. parent_station is ' ' (one space) when there is none;
+          zone_id may be empty. Kept as is here, cleaned in staging.
+        columns:
+          - name: stop_id
+            data_tests: [unique, not_null]
+
+      - name: calendar
+        description: Weekly pattern of each service_id between start_date and end_date.
+
+      - name: calendar_dates
+        description: Exceptions to calendar (1 = added, 2 = removed on that date).
+
+      - name: feed_info
+        description: Feed version and validity period (optional in GTFS, HSL has it).
+
+      - name: trip_start
+        description: >
+          Built by gtfs/load.py from stop_times.txt (~1.1 GB, not loaded): first and
+          last stop of each trip and its number of stops. Times stay text: they go
+          past 24:00 for trips after midnight.
+        columns:
+          - name: trip_id
+            data_tests: [unique, not_null]
