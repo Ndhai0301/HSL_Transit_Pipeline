@@ -1,6 +1,6 @@
-"""Daily GTFS batch (step 5.5): archive today's HSL feed in bronze, then load raw_gtfs.
+"""Daily GTFS batch: archive today's HSL feed in bronze, load raw_gtfs, rebuild staging.
 
-    download  ->  load  ->  (Phase 6: dbt build --select tag:gtfs)
+    download  ->  load  ->  dbt_build_gtfs
 
 - Runs every hour, does the real work once a day: the PC is not always on at a fixed
   hour, and a day that is not downloaded is lost (2026-12-25: off at 04:30). Later
@@ -16,11 +16,19 @@
   is there but the tables are not, and load must still run.
 - Tasks call the library functions, not main(): Airflow marks a task failed only
   when it raises, and main() returns an exit code instead.
+- dbt_build_gtfs rebuilds the GTFS staging views and seed and runs their tests
+  (dbt build --select tag:gtfs). A failed test fails the task: the new feed breaks
+  an assumption (duplicate key, unknown route_type...) and must be looked at.
+  --indirect-selection cautious leaves out tests that also read HFP models
+  (assert_stop_event_stop_in_gtfs): they depend on Spark, not on this feed.
 """
 
 from datetime import UTC, datetime, timedelta
 
 from airflow.sdk import dag, task
+
+DBT = "/opt/dbt-venv/bin/dbt"  # own venv in the image: dbt's deps clash with Airflow's
+DBT_PROJECT_DIR = "/opt/pipeline/dbt"  # ./dbt mounted (docker-compose.yaml)
 
 
 @dag(
@@ -89,8 +97,20 @@ def gtfs_daily():
             log.info("raw_gtfs.%s: %d rows", table, n)
         return counts
 
-    load(download())
-    # Phase 6: >> dbt build --select tag:gtfs --indirect-selection cautious
+    @task.bash(
+        cwd=DBT_PROJECT_DIR,
+        retries=1,  # a lost connection; a failed test fails again, no point retrying more
+        retry_delay=timedelta(minutes=5),
+        execution_timeout=timedelta(minutes=10),  # ~15 s normally
+    )
+    def dbt_build_gtfs() -> str:
+        """Rebuild and test the GTFS staging models with the feed just loaded."""
+        # No env=: the task keeps the container's env (POSTGRES_*, DBT_PROFILES_DIR,
+        # DBT_TARGET_PATH...), which profiles.yml and dbt read.
+        return f"{DBT} build --select tag:gtfs --indirect-selection cautious"
+
+    # load skipped (feed already loaded) -> dbt_build_gtfs skipped too
+    load(download()) >> dbt_build_gtfs()
 
 
 gtfs_daily()

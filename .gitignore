@@ -33,3 +33,6 @@ airflow/logs/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# scripts/ensure_stack.sh
+/logs/
