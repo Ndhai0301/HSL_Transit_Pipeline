@@ -1,0 +1,49 @@
+version: 2
+
+# vehicle_position is large (3 days of ~1 row per vehicle per second): its key
+# (oper, veh, tst) and NOT NULLs are enforced by Postgres, so only value tests here.
+
+models:
+  - name: stg_hfp__vehicle_position
+    description: One row per vehicle position event (VP), deduplicated by Spark.
+    columns:
+      - name: dir
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2]
+                quote: false
+      - name: location_source
+        description: GPS, or DR (dead reckoning) when GPS is missing.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['GPS', 'DR']
+              config:
+                severity: warn
+
+  - name: stg_hfp__stop_event
+    description: One row per arrival (ARR) or departure (DEP) event.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [event_type, operator_id, vehicle_number, event_ts]
+    columns:
+      - name: event_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['ARR', 'DEP']
+      - name: vehicle_id
+        data_tests: [not_null]
+      - name: dir
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2]
+                quote: false
+      - name: stop_id
+        description: >
+          GTFS stop_id. Every stop must be in GTFS except on non-revenue runs:
+          checked by tests/assert_stop_event_stop_in_gtfs.sql.
+        data_tests: [not_null]

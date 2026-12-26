@@ -1,0 +1,111 @@
+version: 2
+
+models:
+  - name: stg_gtfs__routes
+    description: One row per route of the current feed.
+    columns:
+      - name: route_id
+        data_tests: [unique, not_null]
+      - name: route_type
+        description: Mode code, see seed route_types.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('route_types')
+                field: route_type
+
+  - name: stg_gtfs__trips
+    description: One row per scheduled trip of the current feed.
+    columns:
+      - name: trip_id
+        data_tests: [unique, not_null]
+      - name: route_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_gtfs__routes')
+                field: route_id
+      - name: service_id
+        data_tests: [not_null]
+      - name: direction_id
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [0, 1]
+                quote: false
+      - name: hfp_dir
+        description: direction_id + 1, the dir of HFP events.
+
+  - name: stg_gtfs__stops
+    description: One row per stop or station of the current feed.
+    columns:
+      - name: stop_id
+        data_tests: [unique, not_null]
+      - name: parent_station
+        description: Station of the stop, NULL when there is none.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_gtfs__stops')
+                field: stop_id
+      - name: location_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [0, 1]
+                quote: false
+
+  - name: stg_gtfs__calendar
+    description: One row per service_id with its weekly pattern.
+    columns:
+      - name: service_id
+        data_tests: [unique, not_null]
+      - name: start_date
+        data_tests: [not_null]
+      - name: end_date
+        data_tests: [not_null]
+
+  - name: stg_gtfs__calendar_dates
+    description: One row per (service_id, service_date) exception.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [service_id, service_date]
+    columns:
+      - name: service_date
+        data_tests: [not_null]
+      - name: exception_type
+        description: 1 = service added on that date, 2 = removed.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2]
+                quote: false
+
+  - name: stg_gtfs__trip_start
+    description: One row per trip, first and last stop with times in seconds.
+    columns:
+      - name: trip_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_gtfs__trips')
+                field: trip_id
+      - name: first_stop_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_gtfs__stops')
+                field: stop_id
+      - name: first_departure_s
+        data_tests: [not_null]
+
+  - name: stg_gtfs__feed_info
+    description: One row about the current feed and its validity dates.
+    columns:
+      - name: feed_end_date
+        data_tests: [not_null]

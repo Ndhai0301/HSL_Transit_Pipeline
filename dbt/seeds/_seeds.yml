@@ -1,0 +1,28 @@
+version: 2
+
+seeds:
+  - name: route_types
+    description: >
+      Mode of each GTFS route_type used by HSL (extended route types: 109 commuter
+      train, 701/702/704 bus kinds, 900 light rail = Raide-Jokeri line 15).
+      Add a row when HSL starts using a new route_type: the relationships test on
+      stg_gtfs__routes.route_type fails until then.
+    config:
+      tags: ["gtfs"]
+    columns:
+      - name: route_type
+        data_tests: [unique, not_null]
+      - name: mode
+        description: Short code used in gold models (tram, metro, bus, ...).
+        data_tests: [not_null]
+
+  - name: non_revenue_routes
+    description: >
+      HFP route values of runs without passengers (data_profile.md). They are not
+      in GTFS, so they never match a trip and are left out of punctuality KPIs.
+    config:
+      tags: ["hfp"]
+    columns:
+      - name: route
+        description: HFP route as in the payload (not a GTFS route_id).
+        data_tests: [unique, not_null]

@@ -1,0 +1,9 @@
+route_type,mode,mode_name
+0,tram,Tram
+1,metro,Metro
+4,ferry,Ferry
+109,train,Commuter train
+701,bus,Bus
+702,bus,Trunk bus
+704,bus,Local service bus
+900,light_rail,Light rail

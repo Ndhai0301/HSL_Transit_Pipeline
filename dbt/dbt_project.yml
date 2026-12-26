@@ -30,12 +30,31 @@ models:
     staging:
       +materialized: view
       +schema: staging
+      # Tags select one source's models, e.g. dbt build --select tag:gtfs
+      gtfs:
+        +tags: ["gtfs"]
+      hfp:
+        +tags: ["hfp"]
     intermediate:
       +materialized: table
       +schema: intermediate
     gold:
       +materialized: table
       +schema: gold
+
+seeds:
+  hsl_transit:
+    +schema: seeds
+    # Types are set, never guessed: codes stay text, route_type matches the model
+    route_types:
+      +column_types:
+        route_type: int
+        mode: text
+        mode_name: text
+    non_revenue_routes:
+      +column_types:
+        route: text
+        reason: text
 
 # New tables/views are readable by bi_reader through the warehouse's default
 # privileges (warehouse/init/02_schema.sql); a new schema still needs USAGE.
